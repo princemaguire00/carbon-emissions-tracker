@@ -26,3 +26,8 @@ callee_filter = false
 [repl.remote_data]
 enabled = false
 api_url = 'https://api.hiro.so'
+
+[contracts.carbon-pledge]
+path = 'contracts/carbon-pledge.clar'
+clarity_version = 3
+epoch = 3.1
