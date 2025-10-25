@@ -65,6 +65,11 @@ plan:
             path: contracts/carbon-credits.clar
             clarity-version: 3
         - emulated-contract-publish:
+            contract-name: carbon-pledge
+            emulated-sender: ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM
+            path: contracts/carbon-pledge.clar
+            clarity-version: 3
+        - emulated-contract-publish:
             contract-name: carbon-registry
             emulated-sender: ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM
             path: contracts/carbon-registry.clar
