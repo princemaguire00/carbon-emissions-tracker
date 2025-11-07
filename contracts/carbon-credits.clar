@@ -64,7 +64,7 @@
     issuance-date: uint,
     is-retired: bool,
     retirement-date: (optional uint),
-    retirement-reason: (optional (string-ascii 200))
+    retirement-reason: (optional (string-ascii 200)),
   }
 )
 
@@ -80,7 +80,7 @@
     project-type: (string-ascii 50),
     is-active: bool,
     creation-date: uint,
-    expiry-date: uint
+    expiry-date: uint,
   }
 )
 
@@ -93,20 +93,29 @@
     amount: uint,
     transaction-type: (string-ascii 20), ;; "transfer", "purchase", "retirement", "issuance"
     timestamp: uint,
-    price: (optional uint)
+    price: (optional uint),
   }
 )
 
 ;; Authorized issuers - entities that can issue carbon credits
 (define-map authorized-issuers
   { issuer: principal }
-  { is-authorized: bool, authorization-date: uint }
+  {
+    is-authorized: bool,
+    authorization-date: uint,
+  }
 )
 
 ;; Credit retirement registry
 (define-map retirement-registry
-  { retiree: principal, vintage-year: uint }
-  { total-retired: uint, retirement-count: uint }
+  {
+    retiree: principal,
+    vintage-year: uint,
+  }
+  {
+    total-retired: uint,
+    retirement-count: uint,
+  }
 )
 
 ;; =================================================================
@@ -130,7 +139,8 @@
 
 ;; Validate vintage year (must be current year or earlier)
 (define-private (is-valid-vintage (vintage-year uint))
-  (and (>= vintage-year u2020) (<= vintage-year u2030)) ;; Reasonable range
+  (and (>= vintage-year u2020) (<= vintage-year u2030))
+  ;; Reasonable range
 )
 
 ;; Get balance of a principal
@@ -139,47 +149,51 @@
 )
 
 ;; Update balance
-(define-private (set-balance (owner principal) (new-balance uint))
+(define-private (set-balance
+    (owner principal)
+    (new-balance uint)
+  )
   (map-set balances { owner: owner } { balance: new-balance })
 )
 
 ;; Transfer credits between accounts
-(define-private (transfer-credits (from principal) (to principal) (amount uint))
-  (let (
-    (from-balance (get-balance-internal from))
-    (to-balance (get-balance-internal to))
+(define-private (transfer-credits
+    (from principal)
+    (to principal)
+    (amount uint)
   )
+  (let (
+      (from-balance (get-balance-internal from))
+      (to-balance (get-balance-internal to))
+    )
     ;; Check sufficient balance
     (asserts! (>= from-balance amount) ERR_INSUFFICIENT_BALANCE)
-    
+
     ;; Update balances
     (set-balance from (- from-balance amount))
     (set-balance to (+ to-balance amount))
-    
+
     (ok true)
   )
 )
 
 ;; Record transaction in history
-(define-private (record-transaction 
-    (from principal) 
-    (to principal) 
-    (amount uint) 
+(define-private (record-transaction
+    (from principal)
+    (to principal)
+    (amount uint)
     (tx-type (string-ascii 20))
     (price (optional uint))
   )
   (let ((tx-id (+ (var-get credit-id-counter) u1)))
-    (map-set transaction-history
-      { tx-id: tx-id }
-      {
-        from: from,
-        to: to,
-        amount: amount,
-        transaction-type: tx-type,
-        timestamp: (get-current-timestamp),
-        price: price
-      }
-    )
+    (map-set transaction-history { tx-id: tx-id } {
+      from: from,
+      to: to,
+      amount: amount,
+      transaction-type: tx-type,
+      timestamp: (get-current-timestamp),
+      price: price,
+    })
     (var-set credit-id-counter tx-id)
     (ok tx-id)
   )
@@ -190,7 +204,7 @@
 ;; =================================================================
 
 ;; Issue new carbon credits (only authorized issuers)
-(define-public (issue-credits 
+(define-public (issue-credits
     (recipient principal)
     (amount uint)
     (vintage-year uint)
@@ -198,115 +212,132 @@
     (certification (string-ascii 50))
   )
   (let (
-    (caller tx-sender)
-    (new-credit-id (+ (var-get credit-id-counter) u1))
-    (current-time (get-current-timestamp))
-  )
+      (caller tx-sender)
+      (new-credit-id (+ (var-get credit-id-counter) u1))
+      (current-time (get-current-timestamp))
+    )
     ;; Check authorization
-    (asserts! 
-      (or 
+    (asserts!
+      (or
         (is-eq caller CONTRACT_OWNER)
-        (default-to false (get is-authorized (map-get? authorized-issuers { issuer: caller })))
-      ) 
+        (default-to false
+          (get is-authorized (map-get? authorized-issuers { issuer: caller }))
+        )
+      )
       ERR_NOT_AUTHORIZED
     )
-    
+
     ;; Validate inputs
     (asserts! (is-valid-amount amount) ERR_INVALID_AMOUNT)
     (asserts! (is-valid-vintage vintage-year) ERR_INVALID_VINTAGE)
     (asserts! (> (len project-type) u0) ERR_INVALID_AMOUNT)
     (asserts! (> (len certification) u0) ERR_INVALID_AMOUNT)
-    
+
     ;; Create credit record
-    (map-set credit-details
-      { credit-id: new-credit-id }
-      {
-        issuer: caller,
-        original-owner: recipient,
-        current-owner: recipient,
-        amount: amount,
-        vintage-year: vintage-year,
-        project-type: project-type,
-        certification: certification,
-        issuance-date: current-time,
-        is-retired: false,
-        retirement-date: none,
-        retirement-reason: none
-      }
-    )
-    
+    (map-set credit-details { credit-id: new-credit-id } {
+      issuer: caller,
+      original-owner: recipient,
+      current-owner: recipient,
+      amount: amount,
+      vintage-year: vintage-year,
+      project-type: project-type,
+      certification: certification,
+      issuance-date: current-time,
+      is-retired: false,
+      retirement-date: none,
+      retirement-reason: none,
+    })
+
     ;; Update recipient balance
     (let ((current-balance (get-balance-internal recipient)))
       (set-balance recipient (+ current-balance amount))
     )
-    
+
     ;; Update total supply
     (var-set total-supply (+ (var-get total-supply) amount))
     (var-set credit-id-counter new-credit-id)
-    
+
     ;; Record transaction
-    (unwrap! (record-transaction caller recipient amount "issuance" none) ERR_TRANSFER_FAILED)
-    
+    (unwrap! (record-transaction caller recipient amount "issuance" none)
+      ERR_TRANSFER_FAILED
+    )
+
     (ok new-credit-id)
   )
 )
 
 ;; Transfer credits to another account
-(define-public (transfer (to principal) (amount uint))
+(define-public (transfer
+    (to principal)
+    (amount uint)
+  )
   (let ((caller tx-sender))
     ;; Validate inputs
     (asserts! (is-valid-amount amount) ERR_INVALID_AMOUNT)
     (asserts! (not (is-eq caller to)) ERR_INVALID_RECIPIENT)
-    
+
     ;; Transfer credits
     (unwrap! (transfer-credits caller to amount) ERR_TRANSFER_FAILED)
-    
+
     ;; Record transaction
-    (unwrap! (record-transaction caller to amount "transfer" none) ERR_TRANSFER_FAILED)
-    
+    (unwrap! (record-transaction caller to amount "transfer" none)
+      ERR_TRANSFER_FAILED
+    )
+
     (ok true)
   )
 )
 
 ;; Retire credits (permanently remove from circulation)
-(define-public (retire-credits (amount uint) (reason (string-ascii 200)))
-  (let (
-    (caller tx-sender)
-    (current-time (get-current-timestamp))
-    (current-balance (get-balance-internal caller))
+(define-public (retire-credits
+    (amount uint)
+    (reason (string-ascii 200))
   )
+  (let (
+      (caller tx-sender)
+      (current-time (get-current-timestamp))
+      (current-balance (get-balance-internal caller))
+    )
     ;; Validate inputs
     (asserts! (is-valid-amount amount) ERR_INVALID_AMOUNT)
     (asserts! (>= current-balance amount) ERR_INSUFFICIENT_BALANCE)
     (asserts! (> (len reason) u0) ERR_INVALID_AMOUNT)
-    
+
     ;; Reduce balance
     (set-balance caller (- current-balance amount))
-    
+
     ;; Update total retired
     (var-set total-retired (+ (var-get total-retired) amount))
-    
+
     ;; Update retirement registry
-    (let ((vintage-year u2024)) ;; Simplified - in practice, track specific vintage
-      (match (map-get? retirement-registry { retiree: caller, vintage-year: vintage-year })
-        existing-data
-        (map-set retirement-registry
-          { retiree: caller, vintage-year: vintage-year }
-          {
-            total-retired: (+ (get total-retired existing-data) amount),
-            retirement-count: (+ (get retirement-count existing-data) u1)
-          }
-        )
-        (map-set retirement-registry
-          { retiree: caller, vintage-year: vintage-year }
-          { total-retired: amount, retirement-count: u1 }
-        )
+    (let ((vintage-year u2024))
+      ;; Simplified - in practice, track specific vintage
+      (match (map-get? retirement-registry {
+        retiree: caller,
+        vintage-year: vintage-year,
+      })
+        existing-data (map-set retirement-registry {
+          retiree: caller,
+          vintage-year: vintage-year,
+        } {
+          total-retired: (+ (get total-retired existing-data) amount),
+          retirement-count: (+ (get retirement-count existing-data) u1),
+        })
+        (map-set retirement-registry {
+          retiree: caller,
+          vintage-year: vintage-year,
+        } {
+          total-retired: amount,
+          retirement-count: u1,
+        })
       )
     )
-    
+
     ;; Record transaction
-    (unwrap! (record-transaction caller caller amount "retirement" none) ERR_TRANSFER_FAILED)
-    
+    (unwrap! (record-transaction caller caller amount "retirement" none)
+      ERR_TRANSFER_FAILED
+    )
+
     (ok true)
   )
 )
@@ -316,7 +347,7 @@
 ;; =================================================================
 
 ;; Create a sell order
-(define-public (create-sell-order 
+(define-public (create-sell-order
     (amount uint)
     (price-per-credit uint)
     (vintage-year uint)
@@ -324,39 +355,36 @@
     (expiry-blocks uint)
   )
   (let (
-    (caller tx-sender)
-    (new-order-id (+ (var-get order-id-counter) u1))
-    (current-time (get-current-timestamp))
-    (total-price (* amount price-per-credit))
-  )
+      (caller tx-sender)
+      (new-order-id (+ (var-get order-id-counter) u1))
+      (current-time (get-current-timestamp))
+      (total-price (* amount price-per-credit))
+    )
     ;; Validate inputs
     (asserts! (is-valid-amount amount) ERR_INVALID_AMOUNT)
     (asserts! (is-valid-price price-per-credit) ERR_INVALID_PRICE)
     (asserts! (is-valid-vintage vintage-year) ERR_INVALID_VINTAGE)
     (asserts! (> expiry-blocks u0) ERR_INVALID_AMOUNT)
-    
+
     ;; Check sufficient balance
     (asserts! (>= (get-balance-internal caller) amount) ERR_INSUFFICIENT_BALANCE)
-    
+
     ;; Create market order
-    (map-set market-orders
-      { order-id: new-order-id }
-      {
-        seller: caller,
-        credit-amount: amount,
-        price-per-credit: price-per-credit,
-        total-price: total-price,
-        vintage-year: vintage-year,
-        project-type: project-type,
-        is-active: true,
-        creation-date: current-time,
-        expiry-date: (+ current-time expiry-blocks)
-      }
-    )
-    
+    (map-set market-orders { order-id: new-order-id } {
+      seller: caller,
+      credit-amount: amount,
+      price-per-credit: price-per-credit,
+      total-price: total-price,
+      vintage-year: vintage-year,
+      project-type: project-type,
+      is-active: true,
+      creation-date: current-time,
+      expiry-date: (+ current-time expiry-blocks),
+    })
+
     ;; Lock credits (reduce seller's available balance)
     (set-balance caller (- (get-balance-internal caller) amount))
-    
+
     (var-set order-id-counter new-order-id)
     (ok new-order-id)
   )
@@ -365,42 +393,46 @@
 ;; Purchase credits from a sell order
 (define-public (purchase-credits (order-id uint))
   (let (
-    (caller tx-sender)
-    (current-time (get-current-timestamp))
-  )
+      (caller tx-sender)
+      (current-time (get-current-timestamp))
+    )
     ;; Get order details
     (match (map-get? market-orders { order-id: order-id })
-      order-data
-      (begin
+      order-data (begin
         ;; Validate order
         (asserts! (get is-active order-data) ERR_ORDER_NOT_FOUND)
-        (asserts! (<= current-time (get expiry-date order-data)) ERR_ORDER_NOT_FOUND)
-        (asserts! (not (is-eq caller (get seller order-data))) ERR_CANNOT_BUY_OWN_CREDITS)
-        
+        (asserts! (<= current-time (get expiry-date order-data))
+          ERR_ORDER_NOT_FOUND
+        )
+        (asserts! (not (is-eq caller (get seller order-data)))
+          ERR_CANNOT_BUY_OWN_CREDITS
+        )
+
         ;; Transfer STX payment (simplified - in practice use stx-transfer?)
         ;; Here we assume payment is handled externally or via another mechanism
-        
+
         ;; Transfer credits to buyer
-        (set-balance caller (+ (get-balance-internal caller) (get credit-amount order-data)))
-        
+        (set-balance caller
+          (+ (get-balance-internal caller) (get credit-amount order-data))
+        )
+
         ;; Return locked credits to seller (they were already deducted when order was created)
         ;; No action needed as credits are being transferred to buyer
-        
+
         ;; Deactivate order
-        (map-set market-orders
-          { order-id: order-id }
+        (map-set market-orders { order-id: order-id }
           (merge order-data { is-active: false })
         )
-        
+
         ;; Record transaction
-        (unwrap! (record-transaction 
-          (get seller order-data) 
-          caller 
-          (get credit-amount order-data) 
-          "purchase" 
-          (some (get price-per-credit order-data))
-        ) ERR_TRANSFER_FAILED)
-        
+        (unwrap!
+          (record-transaction (get seller order-data) caller
+            (get credit-amount order-data) "purchase"
+            (some (get price-per-credit order-data))
+          )
+          ERR_TRANSFER_FAILED
+        )
+
         (ok true)
       )
       ERR_ORDER_NOT_FOUND
@@ -413,21 +445,21 @@
   (let ((caller tx-sender))
     ;; Get order details
     (match (map-get? market-orders { order-id: order-id })
-      order-data
-      (begin
+      order-data (begin
         ;; Validate ownership and status
         (asserts! (is-eq caller (get seller order-data)) ERR_NOT_AUTHORIZED)
         (asserts! (get is-active order-data) ERR_ORDER_NOT_FOUND)
-        
+
         ;; Return locked credits to seller
-        (set-balance caller (+ (get-balance-internal caller) (get credit-amount order-data)))
-        
+        (set-balance caller
+          (+ (get-balance-internal caller) (get credit-amount order-data))
+        )
+
         ;; Deactivate order
-        (map-set market-orders
-          { order-id: order-id }
+        (map-set market-orders { order-id: order-id }
           (merge order-data { is-active: false })
         )
-        
+
         (ok true)
       )
       ERR_ORDER_NOT_FOUND
@@ -443,14 +475,11 @@
 (define-public (authorize-issuer (issuer principal))
   (begin
     (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_NOT_AUTHORIZED)
-    
-    (map-set authorized-issuers
-      { issuer: issuer }
-      {
-        is-authorized: true,
-        authorization-date: (get-current-timestamp)
-      }
-    )
+
+    (map-set authorized-issuers { issuer: issuer } {
+      is-authorized: true,
+      authorization-date: (get-current-timestamp),
+    })
     (ok true)
   )
 )
@@ -489,13 +518,21 @@
 )
 
 ;; Get retirement info for account and vintage
-(define-read-only (get-retirement-info (retiree principal) (vintage-year uint))
-  (map-get? retirement-registry { retiree: retiree, vintage-year: vintage-year })
+(define-read-only (get-retirement-info
+    (retiree principal)
+    (vintage-year uint)
+  )
+  (map-get? retirement-registry {
+    retiree: retiree,
+    vintage-year: vintage-year,
+  })
 )
 
 ;; Check if principal is authorized issuer
 (define-read-only (is-authorized-issuer (issuer principal))
-  (default-to false (get is-authorized (map-get? authorized-issuers { issuer: issuer })))
+  (default-to false
+    (get is-authorized (map-get? authorized-issuers { issuer: issuer }))
+  )
 )
 
 ;; Get total supply
@@ -517,7 +554,7 @@
 (define-read-only (get-counters)
   {
     credit-counter: (var-get credit-id-counter),
-    order-counter: (var-get order-id-counter)
+    order-counter: (var-get order-id-counter),
   }
 )
 

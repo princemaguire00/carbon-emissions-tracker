@@ -14,7 +14,7 @@
     progress: uint,
     created-at: uint,
     updated-at: uint,
-    active: bool
+    active: bool,
   }
 )
 
@@ -33,32 +33,27 @@
   (begin
     (asserts! (> target u0) (err ERR-INVALID-AMOUNT))
     (match (map-get? pledges { owner: tx-sender })
-      existing
-        (if (get active existing)
-            (err ERR-ALREADY-EXISTS)
-            (begin
-              (map-set pledges { owner: tx-sender }
-                {
-                  target: target,
-                  progress: u0,
-                  created-at: stacks-block-height,
-                  updated-at: stacks-block-height,
-                  active: true
-                }
-              )
-              (ok true)
-            )
-        )
-      (begin
-        (map-set pledges { owner: tx-sender }
-          {
+      existing (if (get active existing)
+        (err ERR-ALREADY-EXISTS)
+        (begin
+          (map-set pledges { owner: tx-sender } {
             target: target,
             progress: u0,
             created-at: stacks-block-height,
             updated-at: stacks-block-height,
-            active: true
-          }
+            active: true,
+          })
+          (ok true)
         )
+      )
+      (begin
+        (map-set pledges { owner: tx-sender } {
+          target: target,
+          progress: u0,
+          created-at: stacks-block-height,
+          updated-at: stacks-block-height,
+          active: true,
+        })
         (ok true)
       )
     )
@@ -69,28 +64,27 @@
   (begin
     (asserts! (> delta u0) (err ERR-INVALID-AMOUNT))
     (match (map-get? pledges { owner: tx-sender })
-      pledge
-        (begin
-          (asserts! (get active pledge) (err ERR-NOT-ACTIVE))
-          (let
-            (
-              (new (+ (get progress pledge) delta))
-              (target (get target pledge))
-            )
-            (let ((clamped (if (> new target) target new)))
-              (map-set pledges { owner: tx-sender }
-                {
-                  target: target,
-                  progress: clamped,
-                  created-at: (get created-at pledge),
-                  updated-at: stacks-block-height,
-                  active: true
-                }
-              )
-              (ok clamped)
-            )
+      pledge (begin
+        (asserts! (get active pledge) (err ERR-NOT-ACTIVE))
+        (let (
+            (new (+ (get progress pledge) delta))
+            (target (get target pledge))
+          )
+          (let ((clamped (if (> new target)
+              target
+              new
+            )))
+            (map-set pledges { owner: tx-sender } {
+              target: target,
+              progress: clamped,
+              created-at: (get created-at pledge),
+              updated-at: stacks-block-height,
+              active: true,
+            })
+            (ok clamped)
           )
         )
+      )
       (err ERR-NOT-FOUND)
     )
   )
@@ -98,20 +92,17 @@
 
 (define-public (cancel-pledge)
   (match (map-get? pledges { owner: tx-sender })
-    pledge
-      (begin
-        (asserts! (get active pledge) (err ERR-NOT-ACTIVE))
-        (map-set pledges { owner: tx-sender }
-          {
-            target: (get target pledge),
-            progress: (get progress pledge),
-            created-at: (get created-at pledge),
-            updated-at: stacks-block-height,
-            active: false
-          }
-        )
-        (ok true)
-      )
+    pledge (begin
+      (asserts! (get active pledge) (err ERR-NOT-ACTIVE))
+      (map-set pledges { owner: tx-sender } {
+        target: (get target pledge),
+        progress: (get progress pledge),
+        created-at: (get created-at pledge),
+        updated-at: stacks-block-height,
+        active: false,
+      })
+      (ok true)
+    )
     (err ERR-NOT-FOUND)
   )
 )
